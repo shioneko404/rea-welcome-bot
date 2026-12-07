@@ -1,0 +1,14 @@
+{
+  "name": "hasumi-bot",
+  "version": "1.0.0",
+  "description": "蓮見蕾雅 — 入群歡迎與公告引導機器人",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.15.3",
+    "dotenv": "^16.4.5"
+  }
+}

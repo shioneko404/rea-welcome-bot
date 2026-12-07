@@ -1,0 +1,18 @@
+{
+  "welcomeChannelId": "",
+  "announcementChannelId": "",
+  "rolesChannelId": "",
+  "welcomeColor": "0xf6a5c0",
+  "welcomeTitle": "蓮見蕾雅 ✦ 為你引路",
+  "welcomeMessages": [
+    "歡迎，{member}。\n請先看看 {announcement}，有我們的舞台須知。\n能在這個舞台與你相遇，是一件令人欣喜的事。\n願你在這裡收穫值得珍惜的時光。\n對了，記得到 {roles} 挑選屬於你的身分。",
+    "歡迎來到這裡，{member}，在演出開始前，不妨看看 {announcement}。\n舞台已經準備好了，而故事也將因你的到來更加精彩。\n也別忘了在 {roles} 為自己選一個身分。\n希望你會喜歡這裡。",
+    "{member}，又迎來了一位新的夥伴呢。\n請慢慢熟悉這裡，不必急於一時。\n不過在開始之前，不妨先看看 {announcement}，再去 {roles} 領取你的身分。",
+    "歡迎，新的夥伴，{member}。\n舞台早已準備就緒，只等你踏出第一步。\n啟程之前，先看一眼 {announcement}，也順道去 {roles} 挑選身分。\n那麼，請容我再次歡迎你的到來。",
+    "啊，是新的面孔呢。{member}，很高興見到你。\n這裡的規矩都寫在 {announcement}，不會太長的，請放心。\n看完之後，{roles} 裡有屬於你的身分在等著你。",
+    "{member}，歡迎蒞臨。我是蓮見蕾雅，今天由我為你引路。\n請先移步 {announcement} 閱讀須知，再到 {roles} 領取身分。\n……這樣一來，你就是這座舞台的一員了。",
+    "聚光燈正好落在你身上呢，{member}。\n不必緊張，每個人第一次登台都是這樣的。\n先看看 {announcement}，然後到 {roles} 選一個你喜歡的身分吧。",
+    "今天的舞台上，又多了一位演員。{member}，歡迎你的到來。\n在正式登場之前，記得先到 {announcement} 熟悉一下規則，\n也別忘了去 {roles} 領取你的身分。",
+    "{member}，你來了呢。座位已經為你留好了。\n請先看看 {announcement}，再去 {roles} 選好身分，\n接著就放輕鬆，享受這裡的時光吧。"
+  ]
+}
