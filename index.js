@@ -1,6 +1,8 @@
 'use strict';
 
 require('dotenv').config();
+// 魔女聊天的共用設定（Gemini 金鑰等）放在另一個檔案，.env 的 WITCH_CHAT_ENV 指向它
+if (process.env.WITCH_CHAT_ENV) require('dotenv').config({ path: process.env.WITCH_CHAT_ENV });
 const {
   Client,
   GatewayIntentBits,
@@ -18,12 +20,17 @@ const {
 const config = require('./config.json');
 const { getGuildConfig, setGuildConfig } = require('./lib/guildStore');
 
+const { createWitchChat } = require('./lib/witchChat');
+
+// 魔女聊天：有填 Gemini 金鑰才要求 GuildMessages＋MessageContent（被 @ 或回覆時讀對話）
+const chatOn = Boolean(process.env.GEMINI_CHAT_API_KEY);
 const client = new Client({
   // GuildMembers 是特權 intent，必須在 Developer Portal 開啟「Server Members
   // Intent」，否則收不到 guildMemberAdd 事件（歡迎功能會靜默失效）。
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, ...(chatOn ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : [])],
   partials: [Partials.GuildMember],
 });
+const chat = createWitchChat(client, { dir: __dirname });
 
 // presence 改在 ready 後主動設定（而非建構式內）— 建構式的 presence 偶爾會
 // 在初次 IDENTIFY 時被忽略，導致 bot 明明連線正常卻顯示離線。
@@ -265,6 +272,11 @@ client.on('interactionCreate', async (interaction) => {
   } catch (err) {
     console.error('interaction handler error:', err);
   }
+});
+
+// --- 魔女聊天（只在開放的伺服器、被 @ 或被回覆時）------------------------------
+client.on('messageCreate', (message) => {
+  chat.handle(message);
 });
 
 client.once('clientReady', async () => {
