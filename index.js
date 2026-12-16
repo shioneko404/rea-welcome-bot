@@ -54,9 +54,14 @@ function resolveChannels(guildId) {
     ? client.channels.cache.get(config.welcomeChannelId)
     : null;
   const legacy = legacyCh && legacyCh.guildId === guildId ? config : {};
+  const welcomeChannelId = perGuild.welcomeChannelId || legacy.welcomeChannelId || '';
   return {
     disabled: Boolean(perGuild.welcomeDisabled),
-    welcomeChannelId: perGuild.welcomeChannelId || legacy.welcomeChannelId || '',
+    welcomeChannelId,
+    // 退出通知：預設關閉（蕾雅也在別人的伺服器，不要突然多出訊息），用 /welcome-setup 退出通知:True 開啟；
+    // 沒另外指定頻道就發在歡迎頻道
+    leaveEnabled: Boolean(perGuild.leaveEnabled),
+    leaveChannelId: perGuild.leaveChannelId || welcomeChannelId,
     announcementChannelId:
       perGuild.announcementChannelId || legacy.announcementChannelId || '',
     rolesChannelId: perGuild.rolesChannelId || legacy.rolesChannelId || '',
@@ -122,11 +127,50 @@ client.on('guildMemberAdd', async (member) => {
   }
 });
 
+// --- 退出通知 ---------------------------------------------------------------------
+// 成員離開（自己退出、被踢、被停權都算）時，在退出頻道發一則謝幕詞。不標記對方（人已經不在了）。
+function pickLeaveTemplate() {
+  const pool = Array.isArray(config.leaveMessages) ? config.leaveMessages : [];
+  return pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : '{name} 離開了這座舞台。謝謝你來過。';
+}
+
+function daysStayed(member) {
+  const joined = member.joinedTimestamp;
+  if (!joined) return null;
+  return Math.max(0, Math.floor((Date.now() - joined) / 86400000));
+}
+
+client.on('guildMemberRemove', async (member) => {
+  try {
+    const channels = resolveChannels(member.guild.id);
+    if (!channels.leaveEnabled || !channels.leaveChannelId) return;
+    const channel = await member.guild.channels.fetch(channels.leaveChannelId).catch(() => null);
+    if (!channel?.isTextBased()) {
+      console.error(`找不到退出頻道或型別錯誤：${channels.leaveChannelId}`);
+      return;
+    }
+    const user = member.user;
+    const shown = member.displayName || user?.globalName || user?.username || '一位夥伴';
+    const name = user?.username && user.username !== shown ? `**${shown}**（${user.username}）` : `**${shown}**`;
+    const days = daysStayed(member);
+    const embed = new EmbedBuilder()
+      .setColor(Number(config.leaveColor || '0x9a8f97'))
+      .setTitle(config.leaveTitle || '蓮見蕾雅 ✦ 謝幕')
+      .setDescription(pickLeaveTemplate().replace(/{name}/g, name).replace(/{guild}/g, member.guild.name))
+      .setFooter({ text: `${days === null ? '' : `在這裡待了 ${days} 天 · `}現在有 ${member.guild.memberCount} 位成員` });
+    const avatar = user?.displayAvatarURL?.();
+    if (avatar) embed.setThumbnail(avatar);
+    await channel.send({ embeds: [embed], allowedMentions: { parse: [] } });
+  } catch (err) {
+    console.error('guildMemberRemove handler error:', err);
+  }
+});
+
 // --- slash commands ----------------------------------------------------------
 const commands = [
   new SlashCommandBuilder()
     .setName('welcome-setup')
-    .setDescription('設定這個伺服器的歡迎/公告/身分組頻道（需要管理伺服器權限）')
+    .setDescription('設定這個伺服器的歡迎/公告/身分組頻道和退出通知（需要管理伺服器權限）')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
     .addChannelOption((o) =>
@@ -155,6 +199,19 @@ const commands = [
         .setName('停用歡迎')
         .setDescription('選「True」= 不再發歡迎訊息；選「False」= 重新開啟')
         .setRequired(false)
+    )
+    .addBooleanOption((o) =>
+      o
+        .setName('退出通知')
+        .setDescription('選「True」= 有人離開時發謝幕詞；選「False」= 關閉（預設關閉）')
+        .setRequired(false)
+    )
+    .addChannelOption((o) =>
+      o
+        .setName('退出頻道')
+        .setDescription('退出通知要發在哪（不填就發在歡迎頻道；填了會自動開啟退出通知）')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(false)
     ),
   new SlashCommandBuilder()
     .setName('welcome-status')
@@ -172,6 +229,35 @@ async function registerCommands() {
   } catch (err) {
     console.error('註冊指令失敗：', err.message);
   }
+}
+
+// 蕾雅在這個頻道發訊息需要的權限，缺哪些就回傳哪些（中文名稱）
+function missingSendPerms(channel, me) {
+  const perms = channel.permissionsFor(me);
+  return [
+    [PermissionFlagsBits.ViewChannel, '檢視頻道'],
+    [PermissionFlagsBits.SendMessages, '傳送訊息'],
+    [PermissionFlagsBits.EmbedLinks, '嵌入連結'],
+  ]
+    .filter(([p]) => !perms?.has(p))
+    .map(([, n]) => n);
+}
+
+function statusLines(c) {
+  return [
+    c.disabled
+      ? '歡迎訊息：⛔ 已停用'
+      : c.welcomeChannelId
+        ? `歡迎頻道：<#${c.welcomeChannelId}>`
+        : '歡迎頻道：尚未設定',
+    c.announcementChannelId ? `公告頻道：<#${c.announcementChannelId}>` : '公告頻道：尚未設定',
+    c.rolesChannelId ? `身分組頻道：<#${c.rolesChannelId}>` : '身分組頻道：尚未設定',
+    !c.leaveEnabled
+      ? '退出通知：關閉'
+      : c.leaveChannelId
+        ? `退出通知：<#${c.leaveChannelId}>`
+        : '退出通知：開啟（但還沒有頻道）',
+  ];
 }
 
 function isAdmin(member) {
@@ -196,26 +282,21 @@ client.on('interactionCreate', async (interaction) => {
       const announcement = interaction.options.getChannel('公告頻道');
       const roles = interaction.options.getChannel('身分組頻道');
       const disable = interaction.options.getBoolean('停用歡迎');
+      const leaveOn = interaction.options.getBoolean('退出通知');
+      const leaveCh = interaction.options.getChannel('退出頻道');
 
-      if (!welcome && !announcement && !roles && disable === null) {
+      if (!welcome && !announcement && !roles && disable === null && leaveOn === null && !leaveCh) {
         return interaction.reply({
-          content: '至少要指定一個頻道（或選擇停用歡迎）才能設定哦。',
+          content: '至少要指定一個頻道（或選擇停用歡迎、開關退出通知）才能設定哦。',
           ephemeral: true,
         });
       }
 
-      if (welcome) {
-        const perms = welcome.permissionsFor(interaction.guild.members.me);
-        const missing = [
-          [PermissionFlagsBits.ViewChannel, '檢視頻道'],
-          [PermissionFlagsBits.SendMessages, '傳送訊息'],
-          [PermissionFlagsBits.EmbedLinks, '嵌入連結'],
-        ]
-          .filter(([p]) => !perms?.has(p))
-          .map(([, n]) => n);
+      for (const ch of [welcome, leaveCh].filter(Boolean)) {
+        const missing = missingSendPerms(ch, interaction.guild.members.me);
         if (missing.length > 0) {
           return interaction.reply({
-            content: `我在 ${welcome} 缺少這些權限：${missing.join('、')}。請先調整頻道權限再設定一次。`,
+            content: `我在 ${ch} 缺少這些權限：${missing.join('、')}。請先調整頻道權限再設定一次。`,
             ephemeral: true,
           });
         }
@@ -227,22 +308,15 @@ client.on('interactionCreate', async (interaction) => {
       if (welcome) patch.welcomeChannelId = welcome.id;
       if (announcement) patch.announcementChannelId = announcement.id;
       if (roles) patch.rolesChannelId = roles.id;
+      if (leaveCh) patch.leaveChannelId = leaveCh.id;
+      if (leaveOn !== null) patch.leaveEnabled = leaveOn;
+      else if (leaveCh) patch.leaveEnabled = true;
       setGuildConfig(interaction.guildId, patch);
       const saved = resolveChannels(interaction.guildId);
-
-      const lines = [
-        saved.disabled
-          ? '歡迎訊息：⛔ 已停用'
-          : saved.welcomeChannelId
-            ? `歡迎頻道：<#${saved.welcomeChannelId}>`
-            : '歡迎頻道：尚未設定',
-        saved.announcementChannelId
-          ? `公告頻道：<#${saved.announcementChannelId}>`
-          : '公告頻道：尚未設定',
-        saved.rolesChannelId
-          ? `身分組頻道：<#${saved.rolesChannelId}>`
-          : '身分組頻道：尚未設定',
-      ];
+      const lines = statusLines(saved);
+      if (saved.leaveEnabled && !saved.leaveChannelId) {
+        lines.push('（退出通知開了，但還沒有歡迎頻道或退出頻道，要指定一個才會發。）');
+      }
       return interaction.reply({
         content: `✅ 設定已更新：\n${lines.join('\n')}`,
         ephemeral: true,
@@ -250,20 +324,7 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     if (interaction.commandName === 'welcome-status') {
-      const channels = resolveChannels(interaction.guildId);
-      const lines = [
-        channels.disabled
-          ? '歡迎訊息：⛔ 已停用'
-          : channels.welcomeChannelId
-          ? `歡迎頻道：<#${channels.welcomeChannelId}>`
-          : '歡迎頻道：尚未設定',
-        channels.announcementChannelId
-          ? `公告頻道：<#${channels.announcementChannelId}>`
-          : '公告頻道：尚未設定',
-        channels.rolesChannelId
-          ? `身分組頻道：<#${channels.rolesChannelId}>`
-          : '身分組頻道：尚未設定',
-      ];
+      const lines = statusLines(resolveChannels(interaction.guildId));
       return interaction.reply({
         content: `目前設定：\n${lines.join('\n')}\n用 /welcome-setup 可以更新。`,
         ephemeral: true,
